@@ -22,5 +22,5 @@ if ($p.ExitCode -ne 0) { throw ('Menu registration failed: ' + $p.ExitCode) }
 
 Write-Host ''
 Write-Host ('Installed: ' + $targetExe)
-Write-Host 'Right-click any file or folder, then choose "Force Actions" (on Windows 11 under "Show more options").'
+Write-Host 'Right-click any file or folder, then choose "Unlock" (on Windows 11 under "Show more options").'
 exit 0

@@ -191,6 +191,12 @@ namespace Unlock
                 using (RegistryKey dir = Registry.CurrentUser.OpenSubKey(MenuRegistration.MountDirectory))
                     Harness.Assert(dir != null, "文件夹菜单键未创建");
 
+                using (RegistryKey link = Registry.CurrentUser.OpenSubKey(MenuRegistration.MountLink))
+                {
+                    Harness.Assert(link != null, ".lnk 专属菜单键未创建");
+                    Harness.AssertEqual("Unlock.Menu", link.GetValue("ExtendedSubCommandsKey"), ".lnk 菜单指向");
+                }
+
                 using (RegistryKey cmd = Registry.CurrentUser.OpenSubKey(
                     MenuRegistration.SubMenuKey + @"\shell\01move\command"))
                 {

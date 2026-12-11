@@ -22,10 +22,12 @@ namespace Unlock
         private Label _stageLabel;
         private TextBox _renameBox;
         private Button _actionButton;
+        private Button _cancelButton;
         private ToolTip _toolTip;
 
         private UiSink _sink;
         private bool _finished;
+        private bool _confirming;
         private Icon _icon;
 
         public int ExitCode { get; private set; }
@@ -149,6 +151,23 @@ namespace Unlock
             _actionButton.FlatAppearance.MouseOverBackColor = Theme.Selection;
             _actionButton.Click += ActionButtonClick;
 
+            _cancelButton = new Button
+            {
+                FlatStyle = FlatStyle.Flat,
+                Text = "取消",
+                Visible = false,
+                BackColor = Theme.Panel,
+                ForeColor = Theme.Foreground,
+                Font = Theme.UiFont(9f, FontStyle.Regular)
+            };
+            _cancelButton.FlatAppearance.BorderColor = Theme.Border;
+            _cancelButton.FlatAppearance.MouseOverBackColor = Theme.Selection;
+            _cancelButton.Click += delegate
+            {
+                ExitCode = ExitCodes.Cancelled;
+                Close();
+            };
+
             Controls.Add(_iconBox);
             Controls.Add(_nameLabel);
             Controls.Add(_pathLabel);
@@ -157,6 +176,11 @@ namespace Unlock
             Controls.Add(_resultLabel);
             Controls.Add(_renameBox);
             Controls.Add(_actionButton);
+            Controls.Add(_cancelButton);
+
+            // 结果标签覆盖到按钮区域，按钮必须在最前
+            _actionButton.BringToFront();
+            _cancelButton.BringToFront();
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -190,6 +214,7 @@ namespace Unlock
             _resultLabel.SetBounds(pad, S(262), ClientSize.Width - pad * 2 - S(104), S(50));
             _renameBox.SetBounds(pad, S(266), ClientSize.Width - pad * 2 - S(104), S(24));
             _actionButton.SetBounds(ClientSize.Width - pad - S(92), S(264), S(92), S(32));
+            _cancelButton.SetBounds(ClientSize.Width - pad - S(92) - S(8) - S(76), S(264), S(76), S(32));
 
             _list.Columns[0].Width = S(150);
             _list.Columns[1].Width = S(56);
@@ -219,6 +244,29 @@ namespace Unlock
                 }
             }
 
+            if (_action == ActionKind.Delete)
+            {
+                BeginDeleteConfirmation();
+                return;
+            }
+
+            StartWork();
+        }
+
+        private void BeginDeleteConfirmation()
+        {
+            _confirming = true;
+            _stageLabel.Text = "将删除此对象，操作不可恢复";
+            _actionButton.Text = "删除";
+            _cancelButton.Visible = true;
+            _actionButton.Focus();
+        }
+
+        private void ConfirmDelete()
+        {
+            _confirming = false;
+            _cancelButton.Visible = false;
+            _actionButton.Text = "停止";
             StartWork();
         }
 
@@ -228,6 +276,11 @@ namespace Unlock
             {
                 if (_finished)
                 {
+                    Close();
+                }
+                else if (_confirming)
+                {
+                    ExitCode = ExitCodes.Cancelled;
                     Close();
                 }
                 else if (_sink != null)
@@ -243,9 +296,10 @@ namespace Unlock
                 }
                 return true;
             }
-            if (keyData == Keys.Enter && _renameBox.Visible)
+            if (keyData == Keys.Enter && (_renameBox.Visible || _confirming))
             {
-                CommitRename();
+                if (_confirming) ConfirmDelete();
+                else CommitRename();
                 return true;
             }
             return base.ProcessCmdKey(ref msg, keyData);
@@ -256,6 +310,11 @@ namespace Unlock
             if (_finished)
             {
                 Close();
+                return;
+            }
+            if (_confirming)
+            {
+                ConfirmDelete();
                 return;
             }
             if (_renameBox.Visible)
@@ -358,6 +417,7 @@ namespace Unlock
             _stageLabel.Text = result.Ok ? "完成" : "未完成";
             _actionButton.Text = "关闭";
             _actionButton.Enabled = true;
+            _cancelButton.Visible = false;
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)

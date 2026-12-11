@@ -10,6 +10,7 @@ namespace Unlock
     {
         internal const string MountFile = @"Software\Classes\*\shell\Unlock";
         internal const string MountDirectory = @"Software\Classes\Directory\shell\Unlock";
+        internal const string MountLink = @"Software\Classes\lnkfile\shell\Unlock";
         internal const string SubMenuKey = @"Software\Classes\Unlock.Menu";
         private const string SubMenuRelative = "Unlock.Menu";
         private const string Verb = "Unlock(&U)";
@@ -25,6 +26,9 @@ namespace Unlock
                 using (RegistryKey key = Registry.CurrentUser.CreateSubKey(MountFile))
                     WriteMount(key, icon);
                 using (RegistryKey key = Registry.CurrentUser.CreateSubKey(MountDirectory))
+                    WriteMount(key, icon);
+                // .lnk 的类专属词条：Shell 对 * 词条会先解析到目标，这里拿到的是快捷方式本身
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(MountLink))
                     WriteMount(key, icon);
 
                 string prefix = "\"" + exe + "\" ";
@@ -49,6 +53,7 @@ namespace Unlock
             {
                 DeleteTree(MountFile);
                 DeleteTree(MountDirectory);
+                DeleteTree(MountLink);
                 DeleteTree(SubMenuKey);
                 RefreshShell();
                 Console2.WriteLine("已卸载右键菜单");
