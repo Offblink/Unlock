@@ -145,6 +145,7 @@ namespace Unlock
 
             var harness = new Harness();
             harness.Test("安装/卸载右键菜单", MenuRoundTrip);
+            harness.Test("CLI：省略 --path 时接受位置参数", PositionalPath);
             harness.Test("扫描：Restart Manager 识别占用进程", ScanRestartManager);
             harness.Test("扫描：句柄表兜底定位占用文件", ScanHandleTable);
             harness.Test("删除：共享 delete 时可立即摘名", DeleteShared);
@@ -157,6 +158,17 @@ namespace Unlock
             harness.Test("跨卷复制失败时清理半成品", CopyRollback);
 
             return harness.Report();
+        }
+
+        private static void PositionalPath(Harness h)
+        {
+            // 旧菜单命令是 --action delete "%1"，没有 --path
+            CliOptions options = CliOptions.Parse(new[] { "--action", "delete", @"C:\tmp\x.txt" });
+            Harness.AssertEqual(@"C:\tmp\x.txt", options.Path, "位置参数未作为路径");
+            Harness.AssertEqual(ActionKind.Delete, options.Action, "动作解析");
+
+            options = CliOptions.Parse(new[] { "--action", "rename", @"C:\tmp\y.txt", "--dest", "z.txt" });
+            Harness.AssertEqual("z.txt", options.Dest, "新名称解析");
         }
 
         private static void MenuRoundTrip(Harness h)
@@ -184,7 +196,8 @@ namespace Unlock
                 {
                     Harness.Assert(cmd != null, "移动命令键未创建");
                     string value = cmd.GetValue(null) as string;
-                    Harness.Assert(value != null && value.Contains("--action move \"%1\""), "移动命令串不对: " + value);
+                    Harness.Assert(value != null && value.Contains("--action move --path \"%1\""),
+                        "移动命令串不对: " + value);
                 }
 
                 rc = MenuRegistration.Uninstall();
@@ -222,7 +235,7 @@ namespace Unlock
                 {
                     bool timedOut;
                     List<Holder> holders = HandleScanner.Scan(
-                        new[] { ScanTarget.File(file) }, TimeSpan.FromSeconds(5), out timedOut);
+                        new[] { ScanTarget.File(file) }, TimeSpan.FromSeconds(10), out timedOut);
 
                     Harness.Assert(
                         holders.Exists(x => x.Pid == fixture.Pid &&

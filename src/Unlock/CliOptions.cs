@@ -123,6 +123,14 @@ namespace Unlock
                         o.Seconds = ParseInt(Value(args, ref i, a));
                         break;
                     default:
+                        // 兼容省略 --path 的旧菜单注册：单个非选项参数视为路径
+                        if (!a.StartsWith("-", StringComparison.Ordinal)
+                            && string.IsNullOrEmpty(o.Path)
+                            && (o.Command == CliCommand.Action || o.Command == CliCommand.Hold || o.Command == CliCommand.Scan))
+                        {
+                            o.Path = a;
+                            break;
+                        }
                         throw new CliException("未知参数: " + a);
                 }
             }

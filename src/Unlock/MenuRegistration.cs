@@ -12,7 +12,7 @@ namespace Unlock
         internal const string MountDirectory = @"Software\Classes\Directory\shell\Unlock";
         internal const string SubMenuKey = @"Software\Classes\Unlock.Menu";
         private const string SubMenuRelative = "Unlock.Menu";
-        private const string Verb = "强制操作(&F)";
+        private const string Verb = "Unlock(&U)";
         private const uint ShcneAssocChanged = 0x08000000;
 
         public static int Install()
@@ -28,9 +28,9 @@ namespace Unlock
                     WriteMount(key, icon);
 
                 string prefix = "\"" + exe + "\" ";
-                WriteCommand("01move", "强制移动到…", prefix + "--action move \"%1\"");
-                WriteCommand("02delete", "强制删除", prefix + "--action delete \"%1\"");
-                WriteCommand("03rename", "强制重命名…", prefix + "--action rename \"%1\"");
+                WriteCommand("01move", "强制移动到…", prefix + "--action move --path \"%1\"");
+                WriteCommand("02delete", "强制删除", prefix + "--action delete --path \"%1\"");
+                WriteCommand("03rename", "强制重命名…", prefix + "--action rename --path \"%1\"");
 
                 RefreshShell();
                 Console2.WriteLine("已安装右键菜单: " + exe);

@@ -32,7 +32,7 @@
 
 ```
 HKCU\Software\Classes\*\shell\Unlock
-    MUIVerb                = 强制操作(&F)
+    MUIVerb                = Unlock(&U)
     Icon                   = %LOCALAPPDATA%\Programs\Unlock\Unlock.exe,0
     ExtendedSubCommandsKey = Unlock.Menu
     MultiSelectModel       = Single
@@ -42,15 +42,16 @@ HKCU\Software\Classes\Directory\shell\Unlock
 
 HKCU\Software\Classes\Unlock.Menu\shell\01move
     MUIVerb = 强制移动到…
-    command\(Default) = "<exe>" --action move "%1"
+    command\(Default) = "<exe>" --action move --path "%1"
 HKCU\Software\Classes\Unlock.Menu\shell\02delete
     MUIVerb = 强制删除
-    command\(Default) = "<exe>" --action delete "%1"
+    command\(Default) = "<exe>" --action delete --path "%1"
 HKCU\Software\Classes\Unlock.Menu\shell\03rename
     MUIVerb = 强制重命名…
-    command\(Default) = "<exe>" --action rename "%1"
+    command\(Default) = "<exe>" --action rename --path "%1"
 ```
 
+- 命令串必须带 `--path`：只给 `%1` 不加选项会被参数解析拒绝（退出码 2、无窗口，表现为「点了没反应」）。解析器保留「单个非选项参数视为路径」的兼容分支，防止旧注册残留。
 - 子菜单顺序由键名前缀 `01/02/03` 决定（Shell 按键名排序）。
 - `MultiSelectModel=Single`：多选时不显示，避免半可用状态。
 - `--install` / `--uninstall` 写/删上述键后调用 `SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, …)`，让 Explorer 立即刷新菜单，无需重启。
@@ -67,7 +68,7 @@ Unlock.exe --schedule --manifest "<清单>" [--log "<日志路径>"]      # 内�
 Unlock.exe --hold --path "<路径>" --share <read|all|none> --seconds N [--create]   # 内部：selftest 夹具
 ```
 
-`--no-ui` 只给自动化用；从资源管理器调用时不带它，走窗口。
+`--no-ui` 只给自动化用；从资源管理器调用时不带它，走窗口。单个非选项参数也可直接作为路径（兼容旧菜单命令）。
 
 | 退出码 | 含义 |
 |---|---|
@@ -206,17 +207,18 @@ Unlock/
 
 `--selftest`（无 UI，stdout 打印逐项 PASS/FAIL，退出码反映结果；关闭排重启以免弹 UAC）：
 
-1. 安装 / 卸载右键菜单：四类键值写读一致，卸载后键消失。
-2. 扫描：Restart Manager 识别夹具进程。
-3. 扫描：句柄表兜底定位到具体文件路径（探针句柄自学习 File 类型索引）。
-4. 删除：占用方共享 `DELETE` 时可立即摘名。
-5. 删除：独占时结束占用进程后成功。
-6. 重命名：占用时结束进程后成功。
-7. 移动：同卷。
-8. 重命名：非法名称（非法字符 / 保留名 / 尾随点空格 / 空串）全部拒绝。
-9. 删除目录：子文件被占用 → 结束进程后整棵树删净。
-10. 重命名目录。
-11. 跨卷复制失败时清理半成品（`CopyTree` 失败 + `DeleteTreeQuiet` 回滚）。
+1. 安装 / 卸载右键菜单：四类键值写读一致，命令串含 `--path`，卸载后键消失。
+2. CLI：省略 `--path` 时接受位置参数（旧菜单命令兼容）。
+3. 扫描：Restart Manager 识别夹具进程。
+4. 扫描：句柄表兜底定位到具体文件路径（探针句柄自学习 File 类型索引）。
+5. 删除：占用方共享 `DELETE` 时可立即摘名。
+6. 删除：独占时结束占用进程后成功。
+7. 重命名：占用时结束进程后成功。
+8. 移动：同卷。
+9. 重命名：非法名称（非法字符 / 保留名 / 尾随点空格 / 空串）全部拒绝。
+10. 删除目录：子文件被占用 → 结束进程后整棵树删净。
+11. 重命名目录。
+12. 跨卷复制失败时清理半成品（`CopyTree` 失败 + `DeleteTreeQuiet` 回滚）。
 
 Explorer 手测（每版必过）：
 

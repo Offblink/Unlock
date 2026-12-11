@@ -460,8 +460,8 @@ namespace Unlock
         private ScanResult ScanTargets(ScanTarget scanTarget)
         {
             TimeSpan timeout = scanTarget.IsDirectory
-                ? TimeSpan.FromSeconds(5)
-                : TimeSpan.FromSeconds(3);
+                ? TimeSpan.FromSeconds(8)
+                : TimeSpan.FromSeconds(5);
             ScanResult result = HolderScanner.Scan(new[] { scanTarget }, timeout);
             _sink.Stage("占用方 " + result.Holders.Count + " 个" + (result.TimedOut ? "（扫描超时）" : ""));
             _sink.Holders(result.Holders);
