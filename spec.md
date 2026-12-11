@@ -1,4 +1,4 @@
-# ForcedFileOps — 规格说明 v1.0
+# Unlock — 规格说明 v1.0
 
 > 状态：待评审（2026-12-11 定稿四项决策）。本文件是开发前的唯一契约，实现与本文件冲突时以本文件为准或先改本文件。
 
@@ -8,7 +8,7 @@
 
 不变量（任何版本都不能破）：
 
-- **单 exe**：`ForcedFileOps.exe` 一个文件，无可执行依赖、无 app.config。
+- **单 exe**：`Unlock.exe` 一个文件，无可执行依赖、无 app.config。
 - **无驱动、无服务、无常驻、无托盘、无 COM 注册、无安装包**。
 - **安装只写 HKCU**，全程不触发 UAC；只有「排到重启执行」这一步需要一次提权。
 - **不联网**。
@@ -31,22 +31,22 @@
 两处挂载点共享同一个子菜单键。命令串必须给 `%1` 加引号（路径含空格/括号时不加就炸）。
 
 ```
-HKCU\Software\Classes\*\shell\ForcedFileOps
+HKCU\Software\Classes\*\shell\Unlock
     MUIVerb                = 强制操作(&F)
-    Icon                   = %LOCALAPPDATA%\Programs\ForcedFileOps\ForcedFileOps.exe,0
-    ExtendedSubCommandsKey = ForcedFileOps.Menu
+    Icon                   = %LOCALAPPDATA%\Programs\Unlock\Unlock.exe,0
+    ExtendedSubCommandsKey = Unlock.Menu
     MultiSelectModel       = Single
 
-HKCU\Software\Classes\Directory\shell\ForcedFileOps
+HKCU\Software\Classes\Directory\shell\Unlock
     （同上四个值）
 
-HKCU\Software\Classes\ForcedFileOps.Menu\shell\01move
+HKCU\Software\Classes\Unlock.Menu\shell\01move
     MUIVerb = 强制移动到…
     command\(Default) = "<exe>" --action move "%1"
-HKCU\Software\Classes\ForcedFileOps.Menu\shell\02delete
+HKCU\Software\Classes\Unlock.Menu\shell\02delete
     MUIVerb = 强制删除
     command\(Default) = "<exe>" --action delete "%1"
-HKCU\Software\Classes\ForcedFileOps.Menu\shell\03rename
+HKCU\Software\Classes\Unlock.Menu\shell\03rename
     MUIVerb = 强制重命名…
     command\(Default) = "<exe>" --action rename "%1"
 ```
@@ -59,12 +59,12 @@ HKCU\Software\Classes\ForcedFileOps.Menu\shell\03rename
 ### 3.2 CLI
 
 ```
-ForcedFileOps.exe --action <move|delete|rename> --path "<路径>" [--dest "<目标>"] [--allow-system] [--no-ui]
-ForcedFileOps.exe --install | --uninstall
-ForcedFileOps.exe --selftest [--log "<日志路径>"]
-ForcedFileOps.exe --scan --path "<路径>"                                  # 只读诊断：列出占用方
-ForcedFileOps.exe --schedule --manifest "<清单>" [--log "<日志路径>"]      # 内部：提权子进程
-ForcedFileOps.exe --hold --path "<路径>" --share <read|all|none> --seconds N [--create]   # 内部：selftest 夹具
+Unlock.exe --action <move|delete|rename> --path "<路径>" [--dest "<目标>"] [--allow-system] [--no-ui]
+Unlock.exe --install | --uninstall
+Unlock.exe --selftest [--log "<日志路径>"]
+Unlock.exe --scan --path "<路径>"                                  # 只读诊断：列出占用方
+Unlock.exe --schedule --manifest "<清单>" [--log "<日志路径>"]      # 内部：提权子进程
+Unlock.exe --hold --path "<路径>" --share <read|all|none> --seconds N [--create]   # 内部：selftest 夹具
 ```
 
 `--no-ui` 只给自动化用；从资源管理器调用时不带它，走窗口。
@@ -186,21 +186,21 @@ Windows 没有通用的 `SIGTERM`：GUI 应用只有 `WM_CLOSE`（就是上面�
 ## 9. 工程结构
 
 ```
-ForcedFileOps/
-  src/ForcedFileOps/ForcedFileOps.csproj   net48 · WinExe · ApplicationIcon · ApplicationManifest
-  src/ForcedFileOps/app.ico                16/24/32/48/64/128/256 多尺寸
-  src/ForcedFileOps/app.manifest           PerMonitorV2 · longPathAware · asInvoker
-  src/ForcedFileOps/Program.cs             arg 解析 / 分发 / 退出码 / DPI 与长路径开关
-  src/ForcedFileOps/Native/                P/Invoke 集中：rstrtmgr · ntdll · kernel32 · user32 · shell32 · dwmapi · COM(IFileOpenDialog)
-  src/ForcedFileOps/Scan/HolderScanner.cs  两路扫描 + 目录展开
-  src/ForcedFileOps/Ops/FileOps.cs         语义矩阵与阶梯；纯函数化，便于自测
-  src/ForcedFileOps/Ops/DirOps.cs          递归 / 回滚 / 进度回调
-  src/ForcedFileOps/UI/MainForm.cs         单窗口（纯代码布局）
-  src/ForcedFileOps/UI/FolderPicker.cs     IFileOpenDialog 包装
+Unlock/
+  src/Unlock/Unlock.csproj   net48 · WinExe · ApplicationIcon · ApplicationManifest
+  src/Unlock/app.ico                16/24/32/48/64/128/256 多尺寸
+  src/Unlock/app.manifest           PerMonitorV2 · longPathAware · asInvoker
+  src/Unlock/Program.cs             arg 解析 / 分发 / 退出码 / DPI 与长路径开关
+  src/Unlock/Native/                P/Invoke 集中：rstrtmgr · ntdll · kernel32 · user32 · shell32 · dwmapi · COM(IFileOpenDialog)
+  src/Unlock/Scan/HolderScanner.cs  两路扫描 + 目录展开
+  src/Unlock/Ops/FileOps.cs         语义矩阵与阶梯；纯函数化，便于自测
+  src/Unlock/Ops/DirOps.cs          递归 / 回滚 / 进度回调
+  src/Unlock/UI/MainForm.cs         单窗口（纯代码布局）
+  src/Unlock/UI/FolderPicker.cs     IFileOpenDialog 包装
   install.ps1 / uninstall.ps1              复制 → --install / --uninstall
 ```
 
-构建：`dotnet build -c Release` → `bin\Release\net48\ForcedFileOps.exe`（单文件）。安装脚本三步：建 `%LOCALAPPDATA%\Programs\ForcedFileOps\` → 拷 exe → 执行 `--install`。
+构建：`dotnet build -c Release` → `bin\Release\net48\Unlock.exe`（单文件）。安装脚本三步：建 `%LOCALAPPDATA%\Programs\Unlock\` → 拷 exe → 执行 `--install`。
 
 ## 10. 验收
 

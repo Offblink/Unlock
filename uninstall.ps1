@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 
-$targetDir = Join-Path $env:LOCALAPPDATA 'Programs\ForcedFileOps'
-$exe = Join-Path $targetDir 'ForcedFileOps.exe'
+$targetDir = Join-Path $env:LOCALAPPDATA 'Programs\Unlock'
+$exe = Join-Path $targetDir 'Unlock.exe'
 
 if (Test-Path $exe) {
     $p = Start-Process -FilePath $exe -ArgumentList '--uninstall' -Wait -PassThru
