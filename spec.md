@@ -1,0 +1,233 @@
+# ForcedFileOps — 规格说明 v1.0
+
+> 状态：待评审（2026-12-11 定稿四项决策）。本文件是开发前的唯一契约，实现与本文件冲突时以本文件为准或先改本文件。
+
+## 1. 定位与不变量
+
+解决「文件/文件夹被占用，无法移动、删除、重命名」。用户在 Explorer 右键选中对象，子菜单里选动作，工具负责找占用方并执行。
+
+不变量（任何版本都不能破）：
+
+- **单 exe**：`ForcedFileOps.exe` 一个文件，无可执行依赖、无 app.config。
+- **无驱动、无服务、无常驻、无托盘、无 COM 注册、无安装包**。
+- **安装只写 HKCU**，全程不触发 UAC；只有「排到重启执行」这一步需要一次提权。
+- **不联网**。
+- **动作即授权**：从菜单选中动作后不再有任何确认框。唯一的前置阻断是 §6.1 的路径校验。
+- 卸载 = 删目录 + 删两处注册表键。
+
+## 2. 已定决策
+
+| 决策 | 结论 | 理由 |
+|---|---|---|
+| 运行时 / UI | **.NET Framework 4.8 + WinForms，纯代码建控件** | 产物 ~60 KB，Win10 1903+/Win11 自带运行时；本机已实测 `net48` 可用 SDK 10 直接 `dotnet build`。WinForms 手绘足以支撑一个 400×320 的窗口，不必为此引入 MB 级框架 |
+| 右键菜单位置 | **注册表 `HKCU\Software\Classes`，经典菜单** | Win11 一级菜单需要稀疏 MSIX + 签名证书 + in-proc COM，与「脚本即入口」冲突；接受 Win11 下点「显示更多选项」 |
+| 「强制」的力度 | **选中动作即授权，不设二次确认；窗口只展示占用方与结果** | 右键点「强制删除」就等于 ta 确认了删除。工具直接执行，必要时结束占用进程（= Windows 的 kill -9），并把被结束的进程列在窗口里。系统关键进程除外 |
+| v1 范围 | **文件 + 文件夹** | 文件夹需要递归扫描与逐子项执行，见 §7 |
+
+## 3. 交互契约
+
+### 3.1 菜单注册表
+
+两处挂载点共享同一个子菜单键。命令串必须给 `%1` 加引号（路径含空格/括号时不加就炸）。
+
+```
+HKCU\Software\Classes\*\shell\ForcedFileOps
+    MUIVerb                = 强制操作(&F)
+    Icon                   = %LOCALAPPDATA%\Programs\ForcedFileOps\ForcedFileOps.exe,0
+    ExtendedSubCommandsKey = ForcedFileOps.Menu
+    MultiSelectModel       = Single
+
+HKCU\Software\Classes\Directory\shell\ForcedFileOps
+    （同上四个值）
+
+HKCU\Software\Classes\ForcedFileOps.Menu\shell\01move
+    MUIVerb = 强制移动到…
+    command\(Default) = "<exe>" --action move "%1"
+HKCU\Software\Classes\ForcedFileOps.Menu\shell\02delete
+    MUIVerb = 强制删除
+    command\(Default) = "<exe>" --action delete "%1"
+HKCU\Software\Classes\ForcedFileOps.Menu\shell\03rename
+    MUIVerb = 强制重命名…
+    command\(Default) = "<exe>" --action rename "%1"
+```
+
+- 子菜单顺序由键名前缀 `01/02/03` 决定（Shell 按键名排序）。
+- `MultiSelectModel=Single`：多选时不显示，避免半可用状态。
+- `--install` / `--uninstall` 写/删上述键后调用 `SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, …)`，让 Explorer 立即刷新菜单，无需重启。
+- HKCU 的 Classes 优先于 HKLM，无需管理员；不影响其他用户的菜单。
+
+### 3.2 CLI
+
+```
+ForcedFileOps.exe --action <move|delete|rename> --path "<绝对路径>"
+ForcedFileOps.exe --install | --uninstall
+ForcedFileOps.exe --selftest
+ForcedFileOps.exe --schedule --action <...> --path "<...>" --dest "<...>"   # 内部参数，提权后由自身调用
+```
+
+| 退出码 | 含义 |
+|---|---|
+| 0 | 成功 |
+| 1 | 用户取消 |
+| 2 | 参数/路径非法（不存在、卷根、系统目录被拒、网络盘） |
+| 3 | 仍被占用（用户中途停止，或结束进程后仍被占用） |
+| 4 | 已排入重启执行 |
+| 5 | 需要提权（排重启时 UAC 被拒） |
+
+`--action` 与 `--path` 缺失时打印用法到 stderr 并退出 2。**不做 GUI 单实例**：每次调用一个进程，用完即退。
+
+### 3.3 窗口
+
+窗口是**执行与状态面板**，不是确认框：从菜单选中动作、给出必要参数后，操作立即开始，没有「确定要删除吗」这类二次询问。
+
+- 尺寸 420×340（固定，不缩放；内容超出时表内滚动）。标题 = 动作 + 文件名。
+- 顶部：文件图标（`SHGetFileInfo`）+ 文件名（20pt，长名中间省略）+ 完整路径（9pt 次要色，可选中复制）。
+- 中部：占用方表，列：进程名 / PID / 会话 / 状态。状态实时更新：`持有中` → `已请求关闭` → `已结束` / `已释放`。表下显示大小（目录显示「N 项 / M 个被占用」）。
+- 底部：`停止`（执行中）/ `关闭`（结束），加一行结果（成功 / 失败原因）。
+- 输入先行、扫描并行：启动即在后台跑 §4；`move` 先弹 `IFileOpenDialog`（`FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM`，初始定位当前父目录），`rename` 先进入输入态，`delete` 直接开始。用户放弃输入 → 退出 1。参数给定后若扫描未完成则等待。
+- `move`：目标等于源目录直接退出；目标已存在同名对象则失败并提示，不覆盖。
+- `rename` 输入态：预填当前名、**选区只覆盖主名不含扩展名**（同 Explorer F2）；校验 `\ / : * ? " < > |`、结尾空格或点、保留名（CON/PRN/AUX/NUL/COM1-9/LPT1-9）、长度 >255、目标已存在，就地提示不弹框。
+- 键位：Enter = 提交输入，Esc = 停止 / 关闭，F5 = 重扫。
+- 成功时窗口保留并显示「已解除 N 个占用」与结果，用户看完自行关闭；失败时保持打开并给出下一步（排重启 / 需要管理员 / 驱动持有）。
+- 视觉：Segoe UI Variable（缺失回落 Segoe UI）；正文 12pt / 标题 20pt / 次要 9pt；间距 4/8/12/16 栅格；`DwmSetWindowAttribute(DWMWA_USE_IMMERSIVE_DARK_MODE=20)` 跟随系统与 accent 色；高对比度主题下不覆盖系统色。
+- DPI：manifest 内嵌 `dpiAwareness=PerMonitorV2`；Main 入口再调 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` 兜底。
+- 长路径：Main 入口 `AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling", false)` 与 `BlockLongPaths=false`，manifest 加 `longPathAware`；所有 P/Invoke 传 `\\?\` 前缀形式。**因此不需要 app.config，产物仍是单 exe。**
+
+## 4. 占用扫描
+
+两路，按顺序：
+
+1. **Restart Manager**（`rstrtmgr.dll`）：`RmStartSession` → `RmRegisterResources`（每项一次，目录按 §7 展开）→ `RmGetList` 双遍。返回 PID + 应用名。免管理员，覆盖绝大多数场景。
+2. **句柄枚举兜底**（RM 为空或用户按 F5 时才跑）：`NtQuerySystemInformation(SystemExtendedHandleInformation=64)` 拿句柄表，先用 `NtQueryObject(ObjectTypeInformation)` 过滤出 `File` 类型，再取 `FileNameInformation` 比对路径。
+   - **必须在 worker 线程 + 2 秒超时**：`NtQueryObject` 在同步管道/设备句柄上会无限挂起（已知问题）。
+   - 跳过 PID 0（Idle）与 4（System）的句柄明细。
+   - 取不到映像路径时显示 `[拒绝访问]`，不隐藏该进程。
+   - 跨会话读取需要管理员；失败静默降级为「仅本会话可见」。
+
+输出：按 PID 去重，同会话优先排序；同名不同路径的进程必须并列显示完整路径。
+
+**目录**：先对目录自身扫一次（目录被当作 CWD 或已打开句柄时同样会挡改名），再深度优先展开子项；条目上限 2000，超出时只保留「最深的被占项」前 200 条并标注「已截断」。
+
+## 5. 语义矩阵
+
+| 占用方打开方式 | 删除 | 重命名 / 同卷移动 | 跨卷移动 |
+|---|---|---|---|
+| 共享了 `FILE_SHARE_DELETE` | `DeleteFile` 直接成功；Win10 1709+ 可用 `FileDispositionInfoEx` + `FILE_DISPOSITION_POSIX_SEMANTICS` 立即摘名（数据在最后一个句柄关闭后回收） | `MoveFileEx` 成功 | 读+写+删 全成功 |
+| 只共享读 | 失败（本工具以 `DELETE` 权限打开时先撞共享冲突，POSIX 语义也救不了） | 失败 | 复制成功、删源失败 → 必须回滚 |
+| 独占 | 失败 | 失败 | 失败 |
+
+推论：**用户态只有两条真路**——结束占用进程，或排入 `PendingFileRenameOperations` 重启执行。任何「无需杀进程也无需重启」的承诺都是假的。
+
+## 6. 执行阶梯
+
+### 6.1 校验（退出 2）
+
+路径存在、非卷根、非网络盘（`DRIVE_REMOTE`）、非保留设备名；`delete` 动作默认拒绝 `%WINDIR%`、`%ProgramFiles%`、`%ProgramFiles(x86)%` 之下的对象（`--allow-system` 可越过，右键菜单不带该参数，故菜单路径永远拒绝）。
+
+### 6.2 原生尝试
+
+1. 文件：清只读属性后重试一次。
+2. 删除：`DeleteFile` → 失败则 `SetFileInformationByHandle(FileDispositionInfoEx, POSIX_SEMANTICS)`。
+3. 改名/移动：`MoveFileEx`（同卷）。跨卷：见 §7.3。
+
+### 6.3 直接强制（kill -9 语义）
+
+选中动作即授权，不询问、不弹窗：
+
+1. 对每个占用进程：若有可见顶层窗口，先 `PostMessage(WM_CLOSE)`，自动等 1 s（给应用保存数据的机会，不阻断流程）；
+2. 仍存活则 `TerminateProcess`（Windows 等价于 `kill -9`：不做清理、不发通知、不可撤销）；
+3. 重扫 → 若仍被占用，继续对剩余的持有者重复，直到无占用或用户停止；
+4. 全部结束后重跑 §6.2。
+
+Windows 没有通用的 `SIGTERM`：GUI 应用只有 `WM_CLOSE`（就是上面第 1 步），控制台应用只有 `GenerateConsoleCtrlEvent`（且受进程组限制）。所以「先请它自己关，再杀」是唯一比纯 kill -9 更体面的做法。
+
+**永不提供结束按钮**：`System(4)`、`csrss`、`wininit`、`services`、`lsass`、`winlogon`、`smss`、`Registry`。杀它们会蓝屏或丢会话，工具不背这个锅；UI 上说明「该进程属于系统关键进程，无法结束」。
+
+### 6.4 排重启（退出 4）
+
+原生与结束进程都无法解除时（内核/驱动/映像区持有，常见于 AV、正在运行的 DLL）：
+
+- 提权子进程 `--schedule`，写 `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\PendingFileRenameOperations`；
+- 删除 = 源/空串一对；改名/同卷移动 = 源/目标一对；目录删除 = 逐个子项登记，最后登记空目录；
+- UAC 被拒 → 退出 5，文案说明「需要管理员才能排入重启队列」。
+
+### 6.5 死路
+
+驱动级持有（如实时防护直接锁卷）时明确告知「用户态无法解除」，给出占用方与建议（关闭对应防护/退出对应程序），不假装能处理。
+
+## 7. 目录的特殊处理
+
+### 7.1 改名 / 同卷移动
+
+子项句柄不阻止父目录改名，通常直接成功；被挡的是目录自身被作为某进程当前目录或已打开句柄的情况——这就是 §4 要先扫目录自身的原因。
+
+### 7.2 删除
+
+必须空目录，所以递归：自底向上逐项走 §6.2～§6.4。被占子项按文件流程处理（结束进程 / 排重启）。UI 显示「N 项，已删 M 项」，取消可中断且保留已删部分（不做假的事务）。
+
+### 7.3 跨卷移动
+
+复制树（保留时间戳）→ 校验条目数与总字节 → 删源树。删源任一项失败则回滚：删除已复制的副本，报错并保留源。**不允许留下「两边都有」或「一半」的状态。** 大目录显示进度；取消时同样回滚。
+
+## 8. 安全红线
+
+- 结束进程前必须显示完整映像路径；同名不同路径不可混淆。
+- 默认不跟随符号链接/重解析点（只操作链接本身），目录树的联接点跳过。
+- 不覆盖已存在的目标。
+- 系统目录删除需 `--allow-system`，菜单路径拿不到该参数。
+- 所有跨卷移动失败路径必须回滚。
+- 任何动作失败都给出「为什么」（共享冲突 / 权限不足 / 映像区 / 驱动持有），不吞异常。
+
+## 9. 工程结构
+
+```
+ForcedFileOps/
+  src/ForcedFileOps/ForcedFileOps.csproj   net48 · WinExe · ApplicationIcon · ApplicationManifest
+  src/ForcedFileOps/app.manifest           PerMonitorV2 · longPathAware · asInvoker
+  src/ForcedFileOps/Program.cs             arg 解析 / 分发 / 退出码 / DPI 与长路径开关
+  src/ForcedFileOps/Native/                P/Invoke 集中：rstrtmgr · ntdll · kernel32 · user32 · shell32 · dwmapi · COM(IFileOpenDialog)
+  src/ForcedFileOps/Scan/HolderScanner.cs  两路扫描 + 目录展开
+  src/ForcedFileOps/Ops/FileOps.cs         语义矩阵与阶梯；纯函数化，便于自测
+  src/ForcedFileOps/Ops/DirOps.cs          递归 / 回滚 / 进度回调
+  src/ForcedFileOps/UI/MainForm.cs         单窗口（纯代码布局）
+  src/ForcedFileOps/UI/FolderPicker.cs     IFileOpenDialog 包装
+  install.ps1 / uninstall.ps1              复制 → --install / --uninstall
+```
+
+构建：`dotnet build -c Release` → `bin\Release\net48\ForcedFileOps.exe`（单文件）。安装脚本三步：建 `%LOCALAPPDATA%\Programs\ForcedFileOps\` → 拷 exe → 执行 `--install`。
+
+## 10. 验收
+
+`--selftest`（无 UI，stdout 打印逐项 PASS/FAIL，退出码反映结果）：
+
+1. 夹具进程以 `FileShare.Read` 打开临时文件 → 扫描能列出该 PID。
+2. 同一文件以 `FileShare.ReadWrite|Delete` 打开 → POSIX 摘名成功，且释放后空间回收。
+3. 独占打开 → 原生删除失败、路径判定为「需结束进程」，结束夹具进程后删除成功。
+4. 跨卷移动：目标卷在复制后被写成只读 → 回滚后源仍在、目标无残留。
+5. 目录：子文件被占用时删除目录失败并指名该文件；结束后删除成功。
+6. 注册表：`--install` → 读回四类键值一致 → `--uninstall` → 键全部消失。
+
+Explorer 手测（每版必过）：
+
+1. 任意文件出现「强制操作 ▶」三级结构与三个子项。
+2. Win11 下在「显示更多选项」中可见；Win10 下直接可见。
+3. 中文、空格、括号、emoji、260+ 字符路径的文件名均正确传入。
+4. 文件夹右键同样可用；目录删除能指名被占子项。
+5. 点「强制删除」后不经任何额外点击即完成，窗口只展示占用方与被结束的进程。
+6. 卸载后菜单项消失（无需重启 Explorer）。
+
+## 11. 明确不做（v1）
+
+- 网络盘 / SMB 共享上的占用（语义不同，需服务端视角）。
+- 驱动级/文件系统过滤器的强制解绑。
+- Win11 一级菜单（稀疏 MSIX）。
+- 常驻、托盘、后台监视、自动解锁。
+- 权限/所有权修复（takeown/icacls）、恢复已删除内容。
+- 直接关闭他人进程内的句柄（`NtDuplicateObject` + `NtClose`，即 `handle.exe -c` 的路子）。风险高于收益，留作 v2 可选项，默认关闭。
+
+## 12. 里程碑
+
+1. `--selftest` + CLI + 扫描 + 文件三种动作（无 UI，控制台验证）。
+2. 单窗口 + 菜单注册 + `IFileOpenDialog`。
+3. 目录递归、跨卷回滚、排重启。
+4. 视觉与键位打磨、安装/卸载脚本、验收清单全绿。
