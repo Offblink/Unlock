@@ -139,6 +139,7 @@ namespace ForcedFileOps
         public static int Run(string logPath)
         {
             if (!string.IsNullOrEmpty(logPath)) Console2.SetLog(logPath);
+            Engine.AllowSchedule = false;
             Console2.WriteLine("ForcedFileOps selftest");
             Console2.WriteLine("起始: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
 
@@ -151,6 +152,9 @@ namespace ForcedFileOps
             harness.Test("重命名：占用时结束进程后成功", RenameLocked);
             harness.Test("移动：同卷", MoveSameVolume);
             harness.Test("重命名：非法名称被拒", RenameValidation);
+            harness.Test("删除目录：子文件被占用时结束进程后删净", DeleteDirectoryLocked);
+            harness.Test("重命名目录", RenameDirectory);
+            harness.Test("跨卷复制失败时清理半成品", CopyRollback);
 
             return harness.Report();
         }
@@ -311,6 +315,61 @@ namespace ForcedFileOps
                         "名称 '" + name + "' 应被拒绝，实际: " + result.Message);
                 }
                 Harness.Assert(File.Exists(file), "非法名称不应产生任何改名");
+            }
+        }
+
+        private static void DeleteDirectoryLocked(Harness h)
+        {
+            using (var scope = new TempScope())
+            {
+                string directory = scope.Dir("tree");
+                File.WriteAllText(Path.Combine(directory, "top.txt"), "x");
+                string sub = Path.Combine(directory, "sub");
+                Directory.CreateDirectory(sub);
+                string locked = Path.Combine(sub, "locked.txt");
+                File.WriteAllText(locked, "x");
+
+                using (FixtureProcess.Start(locked, "read", 20))
+                {
+                    OpResult result = RunEngine(directory, ActionKind.Delete, null);
+                    Harness.AssertEqual(ExitCodes.Ok, result.ExitCode, "退出码: " + result.Message);
+                    Harness.Assert(!Directory.Exists(directory), "目录仍然存在");
+                }
+            }
+        }
+
+        private static void RenameDirectory(Harness h)
+        {
+            using (var scope = new TempScope())
+            {
+                string directory = scope.Dir("old-dir");
+                File.WriteAllText(Path.Combine(directory, "a.txt"), "x");
+
+                OpResult result = RunEngine(directory, ActionKind.Rename, "new-dir");
+                Harness.AssertEqual(ExitCodes.Ok, result.ExitCode, "退出码: " + result.Message);
+                Harness.Assert(!Directory.Exists(directory), "旧目录仍然存在");
+                Harness.Assert(File.Exists(Path.Combine(scope.Root, "new-dir", "a.txt")), "新目录内容缺失");
+            }
+        }
+
+        private static void CopyRollback(Harness h)
+        {
+            using (var scope = new TempScope())
+            {
+                string source = scope.Dir("copy-src");
+                string file = Path.Combine(source, "locked.txt");
+                File.WriteAllText(file, "x");
+                File.WriteAllText(Path.Combine(source, "free.txt"), "x");
+                string destination = Path.Combine(scope.Root, "copy-dst");
+
+                using (FixtureProcess.Start(file, "none", 20))
+                {
+                    string error;
+                    bool copied = DirOps.CopyTree(source, destination, new NullSink(), out error);
+                    Harness.Assert(!copied, "独占文件时复制应失败");
+                    DirOps.DeleteTreeQuiet(destination);
+                    Harness.Assert(!Directory.Exists(destination), "半成品目录未被清理");
+                }
             }
         }
 

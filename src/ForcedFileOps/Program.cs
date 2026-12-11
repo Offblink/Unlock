@@ -38,6 +38,8 @@ namespace ForcedFileOps
                     return FixtureHold.Run(cli);
                 case CliCommand.Scan:
                     return RunScan(cli);
+                case CliCommand.Schedule:
+                    return Scheduler.RunManifest(cli.ManifestPath, cli.LogPath);
                 case CliCommand.Action:
                     return RunAction(cli);
                 default:

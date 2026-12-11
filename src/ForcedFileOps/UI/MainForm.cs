@@ -336,7 +336,9 @@ namespace ForcedFileOps
             _finished = true;
             ExitCode = result.ExitCode;
             _resultLabel.Text = result.Message;
-            _resultLabel.ForeColor = result.Ok ? Theme.Foreground : Theme.Danger;
+            _resultLabel.ForeColor = result.Ok
+                ? Theme.Foreground
+                : (result.ExitCode == ExitCodes.Scheduled ? Theme.Muted : Theme.Danger);
             _stageLabel.Text = result.Ok ? "完成" : "未完成";
             _actionButton.Text = "关闭";
             _actionButton.Enabled = true;

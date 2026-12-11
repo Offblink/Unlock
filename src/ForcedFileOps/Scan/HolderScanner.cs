@@ -20,7 +20,7 @@ namespace ForcedFileOps
             {
                 bool timedOut;
                 List<Holder> fromHandles = HandleScanner.Scan(
-                    targets, handleTimeout ?? TimeSpan.FromSeconds(2), out timedOut);
+                    targets, handleTimeout ?? TimeSpan.FromSeconds(3), out timedOut);
                 result.TimedOut = timedOut;
 
                 foreach (Holder holder in fromHandles)
