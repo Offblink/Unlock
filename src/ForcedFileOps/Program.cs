@@ -34,6 +34,8 @@ namespace ForcedFileOps
                     return MenuRegistration.Uninstall();
                 case CliCommand.Selftest:
                     return SelfTest.Run(cli.LogPath);
+                case CliCommand.Hold:
+                    return FixtureHold.Run(cli);
                 case CliCommand.Action:
                     return RunAction(cli);
                 default:
@@ -51,6 +53,17 @@ namespace ForcedFileOps
                 Console2.WriteLine(error);
                 return ExitCodes.BadArguments;
             }
+
+            ScanResult scan = HolderScanner.Scan(
+                new[] { new ScanTarget { FullPath = target.FullPath, IsDirectory = target.IsDirectory } });
+
+            Console2.WriteLine("占用方: " + scan.Holders.Count + (scan.TimedOut ? "（扫描超时）" : ""));
+            foreach (Holder holder in scan.Holders)
+            {
+                Console2.WriteLine("  " + holder.Pid + "\t" + holder.ProcessName + "\t" +
+                    (holder.HeldPath ?? "") + "\t" + holder.Source);
+            }
+            if (!string.IsNullOrEmpty(scan.Note)) Console2.WriteLine("扫描提示: " + scan.Note);
 
             Console2.WriteLine("UI 尚未实现: " + cli.Action + " " + target.FullPath);
             return ExitCodes.BadArguments;

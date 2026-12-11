@@ -1,5 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
 using Microsoft.Win32;
 
 namespace ForcedFileOps
@@ -50,6 +54,86 @@ namespace ForcedFileOps
         }
     }
 
+    /// <summary>以指定共享模式占住文件的子进程夹具。</summary>
+    internal sealed class FixtureProcess : IDisposable
+    {
+        private Process _process;
+
+        public int Pid
+        {
+            get { return _process.Id; }
+        }
+
+        public static FixtureProcess Start(string file, string share, int seconds)
+        {
+            var info = new ProcessStartInfo(Application.ExecutablePath,
+                "--hold --path \"" + file + "\" --share " + share + " --seconds " + seconds)
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+
+            Process process = Process.Start(info);
+            string line = process.StandardOutput.ReadLine();
+            if (line != "ready")
+            {
+                try { process.Kill(); } catch { }
+                throw new Exception("夹具未就绪: " + (line ?? "<eof>"));
+            }
+            return new FixtureProcess { _process = process };
+        }
+
+        public void Dispose()
+        {
+            try
+            {
+                if (_process != null && !_process.HasExited) _process.Kill();
+            }
+            catch { }
+            try
+            {
+                if (_process != null) _process.Dispose();
+            }
+            catch { }
+        }
+    }
+
+    internal sealed class TempScope : IDisposable
+    {
+        public string Root { get; private set; }
+
+        public TempScope()
+        {
+            Root = Path.Combine(Path.GetTempPath(), "ForcedFileOps.selftest", Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Root);
+        }
+
+        public string File(string name)
+        {
+            string path = Path.Combine(Root, name);
+            System.IO.File.WriteAllText(path, "selftest");
+            return path;
+        }
+
+        public string Dir(string name)
+        {
+            string path = Path.Combine(Root, name);
+            Directory.CreateDirectory(path);
+            return path;
+        }
+
+        public void Dispose()
+        {
+            try
+            {
+                if (Directory.Exists(Root)) Directory.Delete(Root, true);
+            }
+            catch { }
+        }
+    }
+
     internal static class SelfTest
     {
         public static int Run(string logPath)
@@ -60,6 +144,8 @@ namespace ForcedFileOps
 
             var harness = new Harness();
             harness.Test("安装/卸载右键菜单", MenuRoundTrip);
+            harness.Test("扫描：Restart Manager 识别占用进程", ScanRestartManager);
+            harness.Test("扫描：句柄表兜底定位占用文件", ScanHandleTable);
 
             return harness.Report();
         }
@@ -100,6 +186,54 @@ namespace ForcedFileOps
             {
                 if (wasInstalled) MenuRegistration.Install();
             }
+        }
+
+        private static void ScanRestartManager(Harness h)
+        {
+            using (var scope = new TempScope())
+            {
+                string file = scope.File("rm.txt");
+                using (var fixture = FixtureProcess.Start(file, "read", 20))
+                {
+                    ScanResult result = HolderScanner.Scan(
+                        new[] { ScanTarget.File(file) }, TimeSpan.FromSeconds(3));
+
+                    Harness.Assert(result.Holders.Exists(x => x.Pid == fixture.Pid),
+                        "未识别持有进程；得到 " + Describe(result));
+                }
+            }
+        }
+
+        private static void ScanHandleTable(Harness h)
+        {
+            using (var scope = new TempScope())
+            {
+                string file = scope.File("handle.txt");
+                using (var fixture = FixtureProcess.Start(file, "read", 20))
+                {
+                    bool timedOut;
+                    List<Holder> holders = HandleScanner.Scan(
+                        new[] { ScanTarget.File(file) }, TimeSpan.FromSeconds(5), out timedOut);
+
+                    Harness.Assert(
+                        holders.Exists(x => x.Pid == fixture.Pid &&
+                            string.Equals(x.HeldPath, file, StringComparison.OrdinalIgnoreCase)),
+                        "句柄扫描未定位到 " + file + "；得到 " + Describe(holders));
+                }
+            }
+        }
+
+        private static string Describe(ScanResult result)
+        {
+            return Describe(result.Holders);
+        }
+
+        private static string Describe(IEnumerable<Holder> holders)
+        {
+            List<string> parts = holders
+                .Select(x => x.Display + (string.IsNullOrEmpty(x.HeldPath) ? "" : " -> " + x.HeldPath))
+                .ToList();
+            return parts.Count == 0 ? "(空)" : string.Join("; ", parts);
         }
     }
 }
