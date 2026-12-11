@@ -16,9 +16,15 @@ Windows 右键工具：文件/文件夹被占用、移动/删除/重命名失败
 
 「强制」只有两条真实的用户态路径：**结束占用进程**（先 `WM_CLOSE` 给 1 秒保存机会，再 `TerminateProcess`），或**排入重启队列**（`PendingFileRenameOperations`，需一次管理员权限）。不杀进程、不重启就解开「未共享 delete」的锁，没有用户态方案。
 
+## 下载
+
+[⬇ Unlock v1.0.0](https://github.com/Offblink/Unlock/releases/latest)：下载 `Unlock-v1.0.0.zip`，解压后运行 `install.ps1`。
+
+未签名 exe，首次运行 SmartScreen 会拦一次：**更多信息 → 仍要运行**。
+
 ## 安装
 
-要求 Windows 10 1903+ / Windows 11，系统自带 .NET Framework 4.8，无需另装运行时。
+要求 Windows 10 1903+ / Windows 11，系统自带 .NET Framework 4.8，无需另装运行时。zip 解压目录或源码仓库根目录都可以直接运行 `install.ps1`。
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1

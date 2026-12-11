@@ -5,6 +5,11 @@ $project = Join-Path $root 'src\Unlock\Unlock.csproj'
 $built = Join-Path $root 'src\Unlock\bin\Release\net48\Unlock.exe'
 
 if (-not (Test-Path $built)) {
+    $sibling = Join-Path $root 'Unlock.exe'
+    if (Test-Path $sibling) { $built = $sibling }
+}
+
+if (-not (Test-Path $built)) {
     Write-Host 'Building Unlock...'
     & dotnet build $project -c Release --nologo -v q
     if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
