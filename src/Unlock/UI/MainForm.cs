@@ -28,6 +28,8 @@ namespace Unlock
         private UiSink _sink;
         private bool _finished;
         private bool _confirming;
+        private int _preflightVersion;
+        private string _confirmHint;
         private Icon _icon;
 
         public int ExitCode { get; private set; }
@@ -234,40 +236,88 @@ namespace Unlock
                 return;
             }
 
-            if (_action == ActionKind.Move && string.IsNullOrEmpty(_cli.Dest))
+            if (_action == ActionKind.Delete
+                || (_action == ActionKind.Move && string.IsNullOrEmpty(_cli.Dest)))
             {
-                if (!PickFolder())
-                {
-                    ExitCode = ExitCodes.Cancelled;
-                    Close();
-                    return;
-                }
-            }
-
-            if (_action == ActionKind.Delete)
-            {
-                BeginDeleteConfirmation();
+                BeginConfirmation();
                 return;
             }
 
             StartWork();
         }
 
-        private void BeginDeleteConfirmation()
+        private void BeginConfirmation()
         {
             _confirming = true;
-            _stageLabel.Text = "将删除此对象，操作不可恢复";
-            _actionButton.Text = "删除";
+            _confirmHint = _action == ActionKind.Move
+                ? "点「移动」选择目标文件夹"
+                : "点「删除」执行，操作不可恢复";
+            _stageLabel.Text = _confirmHint;
+            _actionButton.Text = _action == ActionKind.Move ? "移动" : "删除";
             _cancelButton.Visible = true;
             _actionButton.Focus();
+            StartPreflight();
         }
 
-        private void ConfirmDelete()
+        private void ConfirmAction()
         {
             _confirming = false;
             _cancelButton.Visible = false;
+            StopPreflight();
+
+            if (_action == ActionKind.Move)
+            {
+                if (!PickFolder())
+                {
+                    // 放弃选目录：回到确认态，窗口不关
+                    _confirming = true;
+                    _cancelButton.Visible = true;
+                    _actionButton.Text = "移动";
+                    return;
+                }
+            }
+
             _actionButton.Text = "停止";
             StartWork();
+        }
+
+        /// <summary>确认态后台扫描占用方，只填表、不阻断按钮。</summary>
+        private void StartPreflight()
+        {
+            int version = ++_preflightVersion;
+            ScanTarget scanTarget = _target.IsDirectory
+                ? ScanTarget.Directory_(_target.FullPath)
+                : ScanTarget.File(_target.FullPath);
+            TimeSpan timeout = _target.IsDirectory
+                ? TimeSpan.FromSeconds(8)
+                : TimeSpan.FromSeconds(5);
+
+            var thread = new Thread(delegate()
+            {
+                try
+                {
+                    ScanResult result = HolderScanner.Scan(new[] { scanTarget }, timeout);
+                    Post(delegate
+                    {
+                        if (version != _preflightVersion || !_confirming) return;
+                        SetHolders(result.Holders);
+                        _stageLabel.Text = (result.Holders.Count > 0
+                            ? "占用方 " + result.Holders.Count + " 个 · "
+                            : "未发现占用 · ") + _confirmHint;
+                    });
+                }
+                catch
+                {
+                    // 预扫描失败不影响操作
+                }
+            });
+            thread.IsBackground = true;
+            thread.Start();
+        }
+
+        private void StopPreflight()
+        {
+            _preflightVersion++;
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -298,7 +348,7 @@ namespace Unlock
             }
             if (keyData == Keys.Enter && (_renameBox.Visible || _confirming))
             {
-                if (_confirming) ConfirmDelete();
+                if (_confirming) ConfirmAction();
                 else CommitRename();
                 return true;
             }
@@ -314,7 +364,7 @@ namespace Unlock
             }
             if (_confirming)
             {
-                ConfirmDelete();
+                ConfirmAction();
                 return;
             }
             if (_renameBox.Visible)
