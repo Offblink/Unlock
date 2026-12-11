@@ -6,6 +6,7 @@
     <LangVersion>7.3</LangVersion>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <AssemblyName>ForcedFileOps</AssemblyName>
     <RootNamespace>ForcedFileOps</RootNamespace>
     <Prefer32Bit>false</Prefer32Bit>
@@ -16,6 +17,7 @@
     <Product>ForcedFileOps</Product>
     <Deterministic>true</Deterministic>
     <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <GenerateSupportedRuntime>false</GenerateSupportedRuntime>
   </PropertyGroup>
 
 </Project>

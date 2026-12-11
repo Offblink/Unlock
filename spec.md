@@ -59,11 +59,15 @@ HKCU\Software\Classes\ForcedFileOps.Menu\shell\03rename
 ### 3.2 CLI
 
 ```
-ForcedFileOps.exe --action <move|delete|rename> --path "<绝对路径>"
+ForcedFileOps.exe --action <move|delete|rename> --path "<路径>" [--dest "<目标>"] [--allow-system] [--no-ui]
 ForcedFileOps.exe --install | --uninstall
-ForcedFileOps.exe --selftest
-ForcedFileOps.exe --schedule --action <...> --path "<...>" --dest "<...>"   # 内部参数，提权后由自身调用
+ForcedFileOps.exe --selftest [--log "<日志路径>"]
+ForcedFileOps.exe --scan --path "<路径>"                                  # 只读诊断：列出占用方
+ForcedFileOps.exe --schedule --manifest "<清单>" [--log "<日志路径>"]      # 内部：提权子进程
+ForcedFileOps.exe --hold --path "<路径>" --share <read|all|none> --seconds N [--create]   # 内部：selftest 夹具
 ```
+
+`--no-ui` 只给自动化用；从资源管理器调用时不带它，走窗口。
 
 | 退出码 | 含义 |
 |---|---|
@@ -80,16 +84,17 @@ ForcedFileOps.exe --schedule --action <...> --path "<...>" --dest "<...>"   # �
 
 窗口是**执行与状态面板**，不是确认框：从菜单选中动作、给出必要参数后，操作立即开始，没有「确定要删除吗」这类二次询问。
 
-- 尺寸 420×340（固定，不缩放；内容超出时表内滚动）。标题 = 动作 + 文件名。
-- 顶部：文件图标（`SHGetFileInfo`）+ 文件名（20pt，长名中间省略）+ 完整路径（9pt 次要色，可选中复制）。
+- 尺寸 420×330（固定，不缩放；内容超出时表内滚动）。标题 = 动作 + 文件名。
+- 顶部：文件图标（`SHGetFileInfo`）+ 文件名（16pt，长名中间省略）+ 完整路径（9pt 次要色，可选中复制）。
 - 中部：占用方表，列：进程名 / PID / 会话 / 状态。状态实时更新：`持有中` → `已请求关闭` → `已结束` / `已释放`。表下显示大小（目录显示「N 项 / M 个被占用」）。
+- 快路径：先做原生操作，**只有失败时才扫描占用方**并展示；无占用时窗口直接给出结果，不白等一次全系统句柄枚举。
 - 底部：`停止`（执行中）/ `关闭`（结束），加一行结果（成功 / 失败原因）。
 - 输入先行、扫描并行：启动即在后台跑 §4；`move` 先弹 `IFileOpenDialog`（`FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM`，初始定位当前父目录），`rename` 先进入输入态，`delete` 直接开始。用户放弃输入 → 退出 1。参数给定后若扫描未完成则等待。
 - `move`：目标等于源目录直接退出；目标已存在同名对象则失败并提示，不覆盖。
 - `rename` 输入态：预填当前名、**选区只覆盖主名不含扩展名**（同 Explorer F2）；校验 `\ / : * ? " < > |`、结尾空格或点、保留名（CON/PRN/AUX/NUL/COM1-9/LPT1-9）、长度 >255、目标已存在，就地提示不弹框。
-- 键位：Enter = 提交输入，Esc = 停止 / 关闭，F5 = 重扫。
+- 键位：Enter = 提交输入；Esc = 输入态放弃（退出码 1）/ 执行中停止 / 完成后关闭；F5 = 重扫。
 - 成功时窗口保留并显示「已解除 N 个占用」与结果，用户看完自行关闭；失败时保持打开并给出下一步（排重启 / 需要管理员 / 驱动持有）。
-- 视觉：Segoe UI Variable（缺失回落 Segoe UI）；正文 12pt / 标题 20pt / 次要 9pt；间距 4/8/12/16 栅格；`DwmSetWindowAttribute(DWMWA_USE_IMMERSIVE_DARK_MODE=20)` 跟随系统与 accent 色；高对比度主题下不覆盖系统色。
+- 视觉：Segoe UI Variable（缺失回落 Segoe UI）；正文 10–12pt / 标题 16pt / 次要 9pt；间距 4/8/12/16 栅格；`DwmSetWindowAttribute(DWMWA_USE_IMMERSIVE_DARK_MODE=20)` 跟随系统与 accent 色；高对比度主题下不覆盖系统色。
 - DPI：manifest 内嵌 `dpiAwareness=PerMonitorV2`；Main 入口再调 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` 兜底。
 - 长路径：Main 入口 `AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling", false)` 与 `BlockLongPaths=false`，manifest 加 `longPathAware`；所有 P/Invoke 传 `\\?\` 前缀形式。**因此不需要 app.config，产物仍是单 exe。**
 
@@ -183,6 +188,7 @@ Windows 没有通用的 `SIGTERM`：GUI 应用只有 `WM_CLOSE`（就是上面�
 ```
 ForcedFileOps/
   src/ForcedFileOps/ForcedFileOps.csproj   net48 · WinExe · ApplicationIcon · ApplicationManifest
+  src/ForcedFileOps/app.ico                16/24/32/48/64/128/256 多尺寸
   src/ForcedFileOps/app.manifest           PerMonitorV2 · longPathAware · asInvoker
   src/ForcedFileOps/Program.cs             arg 解析 / 分发 / 退出码 / DPI 与长路径开关
   src/ForcedFileOps/Native/                P/Invoke 集中：rstrtmgr · ntdll · kernel32 · user32 · shell32 · dwmapi · COM(IFileOpenDialog)
@@ -198,14 +204,19 @@ ForcedFileOps/
 
 ## 10. 验收
 
-`--selftest`（无 UI，stdout 打印逐项 PASS/FAIL，退出码反映结果）：
+`--selftest`（无 UI，stdout 打印逐项 PASS/FAIL，退出码反映结果；关闭排重启以免弹 UAC）：
 
-1. 夹具进程以 `FileShare.Read` 打开临时文件 → 扫描能列出该 PID。
-2. 同一文件以 `FileShare.ReadWrite|Delete` 打开 → POSIX 摘名成功，且释放后空间回收。
-3. 独占打开 → 原生删除失败、路径判定为「需结束进程」，结束夹具进程后删除成功。
-4. 跨卷移动：目标卷在复制后被写成只读 → 回滚后源仍在、目标无残留。
-5. 目录：子文件被占用时删除目录失败并指名该文件；结束后删除成功。
-6. 注册表：`--install` → 读回四类键值一致 → `--uninstall` → 键全部消失。
+1. 安装 / 卸载右键菜单：四类键值写读一致，卸载后键消失。
+2. 扫描：Restart Manager 识别夹具进程。
+3. 扫描：句柄表兜底定位到具体文件路径（探针句柄自学习 File 类型索引）。
+4. 删除：占用方共享 `DELETE` 时可立即摘名。
+5. 删除：独占时结束占用进程后成功。
+6. 重命名：占用时结束进程后成功。
+7. 移动：同卷。
+8. 重命名：非法名称（非法字符 / 保留名 / 尾随点空格 / 空串）全部拒绝。
+9. 删除目录：子文件被占用 → 结束进程后整棵树删净。
+10. 重命名目录。
+11. 跨卷复制失败时清理半成品（`CopyTree` 失败 + `DeleteTreeQuiet` 回滚）。
 
 Explorer 手测（每版必过）：
 

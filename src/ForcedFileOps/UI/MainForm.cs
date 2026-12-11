@@ -49,6 +49,9 @@ namespace ForcedFileOps
             KeyPreview = true;
             DoubleBuffered = true;
 
+            try { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
+            catch { }
+
             BuildControls();
         }
 
@@ -223,8 +226,21 @@ namespace ForcedFileOps
         {
             if (keyData == Keys.Escape)
             {
-                if (_finished) Close();
-                else if (_sink != null) { _sink.Cancel(); _stageLabel.Text = "正在停止…"; }
+                if (_finished)
+                {
+                    Close();
+                }
+                else if (_sink != null)
+                {
+                    _sink.Cancel();
+                    _stageLabel.Text = "正在停止…";
+                }
+                else
+                {
+                    // 还在输入态（重命名 / 选目录），Esc 表示放弃
+                    ExitCode = ExitCodes.Cancelled;
+                    Close();
+                }
                 return true;
             }
             if (keyData == Keys.Enter && _renameBox.Visible)
