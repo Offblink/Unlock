@@ -146,6 +146,11 @@ namespace ForcedFileOps
             harness.Test("安装/卸载右键菜单", MenuRoundTrip);
             harness.Test("扫描：Restart Manager 识别占用进程", ScanRestartManager);
             harness.Test("扫描：句柄表兜底定位占用文件", ScanHandleTable);
+            harness.Test("删除：共享 delete 时可立即摘名", DeleteShared);
+            harness.Test("删除：独占时结束占用进程后成功", DeleteExclusive);
+            harness.Test("重命名：占用时结束进程后成功", RenameLocked);
+            harness.Test("移动：同卷", MoveSameVolume);
+            harness.Test("重命名：非法名称被拒", RenameValidation);
 
             return harness.Report();
         }
@@ -226,6 +231,87 @@ namespace ForcedFileOps
         private static string Describe(ScanResult result)
         {
             return Describe(result.Holders);
+        }
+
+        private static OpResult RunEngine(string path, ActionKind action, string argument)
+        {
+            PathTarget target;
+            string error;
+            Harness.Assert(PathTarget.TryCreate(path, action, false, out target, out error), error);
+            return new Engine(new NullSink()).Run(target, action, argument, false);
+        }
+
+        private static void DeleteShared(Harness h)
+        {
+            using (var scope = new TempScope())
+            {
+                string file = scope.File("shared.txt");
+                using (FixtureProcess.Start(file, "all", 20))
+                {
+                    OpResult result = RunEngine(file, ActionKind.Delete, null);
+                    Harness.AssertEqual(ExitCodes.Ok, result.ExitCode, "退出码: " + result.Message);
+                    Harness.Assert(!File.Exists(file), "文件仍然存在（共享 delete 应可摘名）");
+                }
+            }
+        }
+
+        private static void DeleteExclusive(Harness h)
+        {
+            using (var scope = new TempScope())
+            {
+                string file = scope.File("locked.txt");
+                using (FixtureProcess.Start(file, "none", 20))
+                {
+                    OpResult result = RunEngine(file, ActionKind.Delete, null);
+                    Harness.AssertEqual(ExitCodes.Ok, result.ExitCode, "退出码: " + result.Message);
+                    Harness.Assert(!File.Exists(file), "文件仍然存在");
+                }
+            }
+        }
+
+        private static void RenameLocked(Harness h)
+        {
+            using (var scope = new TempScope())
+            {
+                string file = scope.File("old.txt");
+                string renamed = Path.Combine(scope.Root, "new.txt");
+                using (FixtureProcess.Start(file, "read", 20))
+                {
+                    OpResult result = RunEngine(file, ActionKind.Rename, "new.txt");
+                    Harness.AssertEqual(ExitCodes.Ok, result.ExitCode, "退出码: " + result.Message);
+                    Harness.Assert(!File.Exists(file), "旧路径仍然存在");
+                    Harness.Assert(File.Exists(renamed), "新路径不存在");
+                }
+            }
+        }
+
+        private static void MoveSameVolume(Harness h)
+        {
+            using (var scope = new TempScope())
+            {
+                string file = scope.File("move-me.txt");
+                string destinationDirectory = scope.Dir("target");
+                OpResult result = RunEngine(file, ActionKind.Move, destinationDirectory);
+                Harness.AssertEqual(ExitCodes.Ok, result.ExitCode, "退出码: " + result.Message);
+                Harness.Assert(!File.Exists(file), "源文件仍然存在");
+                Harness.Assert(File.Exists(Path.Combine(destinationDirectory, "move-me.txt")), "目标文件不存在");
+            }
+        }
+
+        private static void RenameValidation(Harness h)
+        {
+            using (var scope = new TempScope())
+            {
+                string file = scope.File("valid.txt");
+                string[] invalid = { "a:b.txt", "CON", "trail.", "trail ", "a\\b", "" };
+                foreach (string name in invalid)
+                {
+                    OpResult result = RunEngine(file, ActionKind.Rename, name);
+                    Harness.AssertEqual(ExitCodes.BadArguments, result.ExitCode,
+                        "名称 '" + name + "' 应被拒绝，实际: " + result.Message);
+                }
+                Harness.Assert(File.Exists(file), "非法名称不应产生任何改名");
+            }
         }
 
         private static string Describe(IEnumerable<Holder> holders)

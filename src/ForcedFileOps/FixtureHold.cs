@@ -27,6 +27,8 @@ namespace ForcedFileOps
             FileStream stream;
             try
             {
+                if (cli.Create && !File.Exists(cli.Path))
+                    File.WriteAllText(cli.Path, "fixture");
                 stream = new FileStream(cli.Path, FileMode.Open, FileAccess.ReadWrite, share);
             }
             catch (Exception ex)

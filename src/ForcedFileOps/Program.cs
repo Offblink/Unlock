@@ -36,12 +36,32 @@ namespace ForcedFileOps
                     return SelfTest.Run(cli.LogPath);
                 case CliCommand.Hold:
                     return FixtureHold.Run(cli);
+                case CliCommand.Scan:
+                    return RunScan(cli);
                 case CliCommand.Action:
                     return RunAction(cli);
                 default:
                     Console2.WriteLine("未实现的命令: " + cli.Command);
                     return ExitCodes.BadArguments;
             }
+        }
+
+        private static int RunScan(CliOptions cli)
+        {
+            PathTarget target;
+            string error;
+            if (!PathTarget.TryCreate(cli.Path, cli.Action, true, out target, out error))
+            {
+                Console2.WriteLine(error);
+                return ExitCodes.BadArguments;
+            }
+            ScanResult scan = HolderScanner.Scan(
+                new[] { new ScanTarget { FullPath = target.FullPath, IsDirectory = target.IsDirectory } },
+                TimeSpan.FromSeconds(6));
+            new ConsoleSink().Holders(scan.Holders);
+            if (scan.TimedOut) Console2.WriteLine("扫描超时（结果为部分）");
+            if (!string.IsNullOrEmpty(scan.Note)) Console2.WriteLine("提示: " + scan.Note);
+            return ExitCodes.Ok;
         }
 
         private static int RunAction(CliOptions cli)
@@ -54,19 +74,10 @@ namespace ForcedFileOps
                 return ExitCodes.BadArguments;
             }
 
-            ScanResult scan = HolderScanner.Scan(
-                new[] { new ScanTarget { FullPath = target.FullPath, IsDirectory = target.IsDirectory } });
-
-            Console2.WriteLine("占用方: " + scan.Holders.Count + (scan.TimedOut ? "（扫描超时）" : ""));
-            foreach (Holder holder in scan.Holders)
-            {
-                Console2.WriteLine("  " + holder.Pid + "\t" + holder.ProcessName + "\t" +
-                    (holder.HeldPath ?? "") + "\t" + holder.Source);
-            }
-            if (!string.IsNullOrEmpty(scan.Note)) Console2.WriteLine("扫描提示: " + scan.Note);
-
-            Console2.WriteLine("UI 尚未实现: " + cli.Action + " " + target.FullPath);
-            return ExitCodes.BadArguments;
+            var engine = new Engine(new ConsoleSink());
+            OpResult result = engine.Run(target, cli.Action, cli.Dest, cli.AllowSystem);
+            Console2.WriteLine(result.Message);
+            return result.ExitCode;
         }
     }
 }

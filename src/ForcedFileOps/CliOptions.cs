@@ -9,6 +9,7 @@ namespace ForcedFileOps
         Install,
         Uninstall,
         Selftest,
+        Scan,
         Hold,
         Schedule,
         Help
@@ -34,6 +35,7 @@ namespace ForcedFileOps
         public string Dest;
         public bool AllowSystem;
         public bool NoUi;
+        public bool Create;
         public string LogPath;
         public string ManifestPath;
         public string Share;
@@ -76,6 +78,10 @@ namespace ForcedFileOps
                         o.Command = CliCommand.Selftest;
                         commandSet = true;
                         break;
+                    case "--scan":
+                        o.Command = CliCommand.Scan;
+                        commandSet = true;
+                        break;
                     case "--hold":
                         o.Command = CliCommand.Hold;
                         commandSet = true;
@@ -89,6 +95,9 @@ namespace ForcedFileOps
                         break;
                     case "--no-ui":
                         o.NoUi = true;
+                        break;
+                    case "--create":
+                        o.Create = true;
                         break;
                     case "--action":
                         action = ParseAction(Value(args, ref i, a));
@@ -126,6 +135,9 @@ namespace ForcedFileOps
                 o.Action = action.Value;
                 if (string.IsNullOrEmpty(o.Path)) throw new CliException("缺少 --path");
             }
+
+            if (o.Command == CliCommand.Scan && string.IsNullOrEmpty(o.Path))
+                throw new CliException("--scan 需要 --path");
 
             if (o.Command == CliCommand.Hold)
             {
