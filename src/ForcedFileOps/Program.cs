@@ -71,13 +71,35 @@ namespace ForcedFileOps
             if (!PathTarget.TryCreate(cli.Path, cli.Action, cli.AllowSystem, out target, out error))
             {
                 Console2.WriteLine(error);
+                if (!cli.NoUi)
+                    MessageBox.Show(error, "ForcedFileOps", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return ExitCodes.BadArguments;
             }
 
-            var engine = new Engine(new ConsoleSink());
-            OpResult result = engine.Run(target, cli.Action, cli.Dest, cli.AllowSystem);
-            Console2.WriteLine(result.Message);
-            return result.ExitCode;
+            bool needsArgument = cli.Action == ActionKind.Move || cli.Action == ActionKind.Rename;
+            if (cli.NoUi)
+            {
+                if (needsArgument && string.IsNullOrEmpty(cli.Dest))
+                {
+                    Console2.WriteLine(cli.Action == ActionKind.Move
+                        ? "缺少 --dest <目标目录>"
+                        : "缺少 --dest <新名称>");
+                    return ExitCodes.BadArguments;
+                }
+
+                var engine = new Engine(new ConsoleSink());
+                OpResult result = engine.Run(target, cli.Action, cli.Dest, cli.AllowSystem);
+                Console2.WriteLine(result.Message);
+                return result.ExitCode;
+            }
+
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            using (var form = new MainForm(cli, target))
+            {
+                Application.Run(form);
+                return form.ExitCode;
+            }
         }
     }
 }
